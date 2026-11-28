@@ -154,10 +154,14 @@ jobs:
             EXPANDED_CODE_SIGN_IDENTITY="" > "$RUNNER_TEMP/archive.log" 2>&1 || status=$?
           status="${status:-0}"
           if [ "$status" -ne 0 ]; then
-            echo "::error::xcodebuild exited $status; error lines:"
-            grep -nE 'error: |FAILED:|\*\* ARCHIVE FAILED|\*\* BUILD FAILED|PhaseScriptExecution.*failed' "$RUNNER_TEMP/archive.log" | head -80 || true
-            echo '---- last 200 lines ----'
-            tail -n 200 "$RUNNER_TEMP/archive.log"
+            echo "::error::xcodebuild exited $status; error context:"
+            for n in $(grep -nE 'error: |\*\* ARCHIVE FAILED|\*\* BUILD FAILED|PhaseScriptExecution.*failed' "$RUNNER_TEMP/archive.log" | cut -d: -f1 | head -8); do
+              start=$(( n > 30 ? n - 30 : 1 ))
+              echo "---- archive.log lines $start-$((n+45)) ----"
+              sed -n "${start},$((n+45))p" "$RUNNER_TEMP/archive.log"
+            done
+            echo '---- last 120 lines ----'
+            tail -n 120 "$RUNNER_TEMP/archive.log"
             exit "$status"
           fi
           grep -E '\*\* ARCHIVE SUCCEEDED' "$RUNNER_TEMP/archive.log"
