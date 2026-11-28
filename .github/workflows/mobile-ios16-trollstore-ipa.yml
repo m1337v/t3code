@@ -143,6 +143,15 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' -c 'Print :MinimumOSVersion' "$APP_PATH/Info.plist" || true
           mkdir -p build/Payload
           cp -R "$APP_PATH" build/Payload/
+          # Expo SDK 58 enforces a 16.4 build floor (prebuild rejects lower), so the
+          # binaries are built at 16.4. TrollStore/mobile_installation compares
+          # MinimumOSVersion at install time, so rewrite it to 16.2 for the target
+          # device; whether it runs depends only on API usage, which is 16.2-safe
+          # apart from @expo/ui's declared floor.
+          find build/Payload -name 'Info.plist' | while IFS= read -r plist; do
+            /usr/libexec/PlistBuddy -c 'Set :MinimumOSVersion 16.2' "$plist" 2>/dev/null ||
+              /usr/libexec/PlistBuddy -c 'Add :MinimumOSVersion string 16.2' "$plist" 2>/dev/null || true
+          done
           SUFFIX="${GITHUB_SHA::7}"
           if [ -n "${T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID:-}" ]; then SUFFIX="custom-$SUFFIX"; fi
           IPA_NAME="t3code-ios16-${APP_VARIANT}-${SUFFIX}.ipa"
