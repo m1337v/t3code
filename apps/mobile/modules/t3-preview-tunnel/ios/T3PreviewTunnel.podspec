@@ -5,7 +5,8 @@ Pod::Spec.new do |s|
   s.description = "Loads an environment's loopback pages on the device through the server's preview tunnel, keeping their localhost origin."
   s.author = 'T3 Tools'
   s.homepage = 'https://t3tools.com'
-  s.platform = :ios, '18.0'
+  # iOS 16 companion backport: first-party module; all iOS 17/26/27 APIs are #available-guarded.
+  s.platform = :ios, '16.4'
   s.source = { :path => '.' }
   s.static_framework = true
   s.dependency 'ExpoModulesCore'

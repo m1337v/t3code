@@ -188,7 +188,8 @@
       ],
       "ios": {
         "exclude": [
-          "react-native-pdf-jsi"
+          "react-native-pdf-jsi",
+          "@clerk/expo-native-components"
         ]
       }
     }
