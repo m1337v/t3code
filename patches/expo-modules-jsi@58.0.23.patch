@@ -27,3 +27,31 @@ diff --git a/apple/Package.swift b/apple/Package.swift
    cxxLanguageStandard: .cxx20
  )
  
+diff --git a/apple/Sources/ExpoModulesJSI/Runtime/JavaScriptRuntime.swift b/apple/Sources/ExpoModulesJSI/Runtime/JavaScriptRuntime.swift
+--- a/apple/Sources/ExpoModulesJSI/Runtime/JavaScriptRuntime.swift
++++ b/apple/Sources/ExpoModulesJSI/Runtime/JavaScriptRuntime.swift
+@@ -436,7 +436,8 @@
+ 
+     // The factory gets the name as data, never as source. This check keeps the contract that a name
+     // which is not a valid JS identifier throws `InvalidIdentifierError`.
+-    if name.wholeMatch(of: /^[a-zA-Z_$][a-zA-Z0-9_$]*$/) == nil {
++    // iOS 16 companion fork: `/regex/` literals need a newer Swift than Xcode 26.2/26.3 ship.
++    if name.range(of: "^[a-zA-Z_$][a-zA-Z0-9_$]*$", options: .regularExpression) == nil {
+       throw InvalidIdentifierError(identifier: name)
+     }
+ 
+diff --git a/apple/Sources/ExpoModulesJSI/Runtime/Values/JavaScriptPromise.swift b/apple/Sources/ExpoModulesJSI/Runtime/Values/JavaScriptPromise.swift
+--- a/apple/Sources/ExpoModulesJSI/Runtime/Values/JavaScriptPromise.swift
++++ b/apple/Sources/ExpoModulesJSI/Runtime/Values/JavaScriptPromise.swift
+@@ -47,6 +47,11 @@
+     /// before the runtime goes away; the actor's refs are the same references.
+     var settledValue: DeferredPromise.SettledValue?
+ 
++    // iOS 16 companion fork: the wrapper struct's default `= LongLivedState()` runs in a
++    // nonisolated context under Swift 5 mode, where the implicit actor-isolated init is
++    // not callable there.
++    nonisolated init() {}
++
+     func allowRelease() {
+       object = nil
+       resolveFunction = nil
