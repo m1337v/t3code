@@ -263,6 +263,9 @@ const config: ExpoConfig = {
     supportsTablet: true,
     requireFullScreen: process.env.T3_SHOWCASE_CAPTURE_BUILD === "1",
     bundleIdentifier: iosBundleIdentifier,
+    // iOS 16 companion backport (TrollStore). Read directly by the prebuild template, the
+    // Podfile props and expo-widgets (extension targets); expo-build-properties mirrors it.
+    deploymentTarget: "16.2",
     // Avoid Personal Team fallback: it cannot sign App Groups, Apple sign-in or push entitlements.
     appleTeamId: "ARK85ZXQ4Z",
     associatedDomains: [
@@ -465,7 +468,9 @@ const config: ExpoConfig = {
           ].join("\n"),
         },
         ios: {
-          deploymentTarget: "18.0",
+          // iOS 16 companion backport (TrollStore): the dependency stack floors at iOS 15.1 (RN 0.88)
+          // / 16.1 (GhosttyKit) / 16.4 (@expo/ui, expo-widgets); 16.2 matches the target device.
+          deploymentTarget: "16.2",
           // AppCheckCore 11.3+ includes Swift and needs module maps for these Objective-C dependencies.
           extraPods: [
             { name: "GoogleUtilities", modular_headers: true },
