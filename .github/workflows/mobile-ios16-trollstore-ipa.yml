@@ -102,9 +102,10 @@ jobs:
       - name: Pick Xcode
         run: |
           ls /Applications | grep '^Xcode' || true
-          # ExpoModulesJSI's prebuilt-RN script phase builds an SPM package that
-          # requires Swift tools 6.2 (Xcode 26.x); upstream CI builds on Xcode 26 too.
-          for v in 26.3 26.2 26.1.1 26.1 26.0.1 26.0; do
+          # ExpoModulesJSI's prebuilt-RN script phase needs Swift tools 6.2 (Xcode 26.x),
+          # but 26.3's stricter Swift 6.2 concurrency diagnostics break expo-modules-jsi;
+          # upstream CI builds on an earlier 26.x, so prefer those.
+          for v in 26.2 26.1.1 26.1 26.0.1 26.0 26.3; do
             if [ -d "/Applications/Xcode_$v.app" ]; then
               sudo xcode-select -s "/Applications/Xcode_$v.app"
               break
