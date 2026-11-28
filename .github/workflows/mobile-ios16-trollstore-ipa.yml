@@ -114,8 +114,19 @@ jobs:
 
       - name: Pod install
         working-directory: apps/mobile/ios
+        shell: bash
         run: |
-          pod install --verbose 2>&1 | tail -40; test ${PIPESTATUS[0]} -eq 0
+          echo "CocoaPods: $(pod --version)"
+          pod install > "$RUNNER_TEMP/pod-install.log" 2>&1 || status=$?
+          status="${status:-0}"
+          if [ "$status" -ne 0 ]; then
+            echo "::error::pod install exited $status; error lines:"
+            grep -nE '\[!\]|Error|error:|Could not|Unable|conflict' "$RUNNER_TEMP/pod-install.log" | head -60 || true
+            echo "---- last 250 lines ----"
+            tail -n 250 "$RUNNER_TEMP/pod-install.log"
+            exit "$status"
+          fi
+          tail -n 12 "$RUNNER_TEMP/pod-install.log"
 
       - name: Archive (unsigned)
         working-directory: apps/mobile/ios
