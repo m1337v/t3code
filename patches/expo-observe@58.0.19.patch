@@ -13,3 +13,16 @@ diff --git a/ios/ObserveModule.swift b/ios/ObserveModule.swift
      }
  
      Function("getIntegrations") {
+diff --git a/ios/ExpoObserve.podspec b/ios/ExpoObserve.podspec
+--- a/ios/ExpoObserve.podspec
++++ b/ios/ExpoObserve.podspec
+@@ -14,7 +14,8 @@
+     :ios => '16.4',
+     :tvos => '16.4'
+   }
+-  s.swift_version  = '6.0'
++  # iOS 16 companion fork: Swift 5 mode — the v6 sending checks fail on Xcode 26.
++  s.swift_version  = '5.0'
+   s.source         = { git: 'https://github.com/expo/expo.git' }
+   s.static_framework = true
+ 
