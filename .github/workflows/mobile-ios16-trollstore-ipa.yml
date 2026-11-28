@@ -130,8 +130,9 @@ jobs:
 
       - name: Archive (unsigned)
         working-directory: apps/mobile/ios
+        shell: bash
         run: |
-          set -euo pipefail
+          set -uo pipefail
           WORKSPACE="$(ls -d *.xcworkspace | head -1)"
           SCHEME="$(basename "$WORKSPACE" .xcworkspace)"
           echo "workspace=$WORKSPACE scheme=$SCHEME"
@@ -150,8 +151,16 @@ jobs:
             CODE_SIGN_STYLE=Manual \
             DEVELOPMENT_TEAM="" \
             PROVISIONING_PROFILE_SPECIFIER="" \
-            EXPANDED_CODE_SIGN_IDENTITY="" | tee "$RUNNER_TEMP/archive.log" | tail -60
-          test ${PIPESTATUS[0]} -eq 0
+            EXPANDED_CODE_SIGN_IDENTITY="" > "$RUNNER_TEMP/archive.log" 2>&1 || status=$?
+          status="${status:-0}"
+          if [ "$status" -ne 0 ]; then
+            echo "::error::xcodebuild exited $status; error lines:"
+            grep -nE 'error: |FAILED:|\*\* ARCHIVE FAILED|\*\* BUILD FAILED|PhaseScriptExecution.*failed' "$RUNNER_TEMP/archive.log" | head -80 || true
+            echo '---- last 200 lines ----'
+            tail -n 200 "$RUNNER_TEMP/archive.log"
+            exit "$status"
+          fi
+          grep -E '\*\* ARCHIVE SUCCEEDED' "$RUNNER_TEMP/archive.log"
 
       - id: package
         name: Package IPA
