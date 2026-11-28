@@ -1,0 +1,232 @@
+name: Mobile iOS 16 TrollStore IPA
+
+# Builds an unsigned Release IPA of the iOS 16 companion backport for
+# TrollStore installs (no codesigning identities required: TrollStore
+# re-signs with fake signatures on install). Only this workflow builds in
+# this fork; every other build workflow was removed.
+#
+# Optional fork secrets (all empty-safe):
+#   EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY - enables T3 Cloud/relay sign-in.
+#   T3CODE_RELAY_URL                  - compiles your relay endpoint into the app.
+#
+# Run it from the Actions tab (workflow_dispatch) or push to a branch
+# touching apps/mobile. IPAs land in run artifacts, and on push/dispatch
+# runs also as assets of a `trollstore-ios16-*` prerelease, so the phone
+# can download them directly.
+
+on:
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: App variant
+        type: choice
+        default: production
+        options:
+          - production
+          - preview
+          - development
+      personal_bundle_id:
+        description: "Optional custom bundle id (TrollStore side-by-side install). Empty = com.t3tools.t3code.<variant>"
+        required: false
+        default: ""
+  pull_request:
+    paths:
+      - "apps/mobile/**"
+      - "scripts/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "package.json"
+      - ".github/workflows/mobile-ios16-trollstore-ipa.yml"
+  push:
+    branches:
+      - main
+      - ios16-companion
+    paths:
+      - "apps/mobile/**"
+      - "scripts/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "package.json"
+      - ".github/workflows/mobile-ios16-trollstore-ipa.yml"
+
+concurrency:
+  group: mobile-ios16-trollstore-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  ipa:
+    name: iOS 16 IPA
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      APP_VARIANT: ${{ inputs.variant || 'production' }}
+      NODE_OPTIONS: --max-old-space-size=8192
+      EXPO_NO_GIT_STATUS: "1"
+      # No signing identities in CI; TrollStore signs on install.
+      CODE_SIGNING_ALLOWED: "NO"
+      CODE_SIGNING_REQUIRED: "NO"
+      CODE_SIGN_IDENTITY: ""
+    outputs:
+      ipa_name: ${{ steps.package.outputs.ipa_name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Optional connection secrets. Applied as real env vars only when the
+      # fork secret exists, so an empty value never overrides the defaults.
+      - name: Resolve optional secrets
+        env:
+          CLERK_KEY: ${{ secrets.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+          RELAY_URL: ${{ secrets.T3CODE_RELAY_URL }}
+          PERSONAL_TEAM_BUNDLE_ID: ${{ inputs.personal_bundle_id }}
+        run: |
+          if [ -n "$CLERK_KEY" ]; then
+            echo "EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY=$CLERK_KEY" >> "$GITHUB_ENV"
+          fi
+          if [ -n "$RELAY_URL" ]; then
+            echo "T3CODE_RELAY_URL=$RELAY_URL" >> "$GITHUB_ENV"
+          fi
+          if [ -n "$PERSONAL_TEAM_BUNDLE_ID" ]; then
+            echo "T3CODE_IOS_PERSONAL_TEAM=1" >> "$GITHUB_ENV"
+            echo "T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID=$PERSONAL_TEAM_BUNDLE_ID" >> "$GITHUB_ENV"
+          fi
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/mobile... --filter=@t3tools/scripts...
+
+      - name: Pick Xcode
+        run: |
+          ls /Applications | grep '^Xcode' || true
+          # ExpoModulesJSI's prebuilt-RN script phase needs Swift tools 6.2 (Xcode 26.x),
+          # but 26.3's stricter Swift 6.2 concurrency diagnostics break expo-modules-jsi;
+          # upstream CI builds on an earlier 26.x, so prefer those.
+          for v in 26.2 26.1.1 26.1 26.0.1 26.0 26.3; do
+            if [ -d "/Applications/Xcode_$v.app" ]; then
+              sudo xcode-select -s "/Applications/Xcode_$v.app"
+              break
+            fi
+          done
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Expo prebuild (iOS)
+        run: |
+          pnpm --filter @t3tools/mobile exec expo prebuild --platform ios --clean --no-install
+
+      - name: Pod install
+        working-directory: apps/mobile/ios
+        shell: bash
+        run: |
+          echo "CocoaPods: $(pod --version)"
+          pod install > "$RUNNER_TEMP/pod-install.log" 2>&1 || status=$?
+          status="${status:-0}"
+          if [ "$status" -ne 0 ]; then
+            echo "::error::pod install exited $status; error lines:"
+            grep -nE '\[!\]|Error|error:|Could not|Unable|conflict' "$RUNNER_TEMP/pod-install.log" | head -60 || true
+            echo "---- last 250 lines ----"
+            tail -n 250 "$RUNNER_TEMP/pod-install.log"
+            exit "$status"
+          fi
+          tail -n 12 "$RUNNER_TEMP/pod-install.log"
+
+      - name: Archive (unsigned)
+        working-directory: apps/mobile/ios
+        shell: bash
+        run: |
+          set -uo pipefail
+          WORKSPACE="$(ls -d *.xcworkspace | head -1)"
+          SCHEME="$(basename "$WORKSPACE" .xcworkspace)"
+          echo "workspace=$WORKSPACE scheme=$SCHEME"
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$GITHUB_WORKSPACE/build/T3Code.xcarchive" \
+            archive \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            EXPANDED_CODE_SIGN_IDENTITY="" > "$RUNNER_TEMP/archive.log" 2>&1 || status=$?
+          status="${status:-0}"
+          if [ "$status" -ne 0 ]; then
+            echo "::error::xcodebuild exited $status; error context:"
+            for n in $(grep -nE 'error: |\*\* ARCHIVE FAILED|\*\* BUILD FAILED|PhaseScriptExecution.*failed' "$RUNNER_TEMP/archive.log" | cut -d: -f1 | head -8); do
+              start=$(( n > 30 ? n - 30 : 1 ))
+              echo "---- archive.log lines $start-$((n+45)) ----"
+              sed -n "${start},$((n+45))p" "$RUNNER_TEMP/archive.log"
+            done
+            echo '---- last 120 lines ----'
+            tail -n 120 "$RUNNER_TEMP/archive.log"
+            exit "$status"
+          fi
+          grep -E '\*\* ARCHIVE SUCCEEDED' "$RUNNER_TEMP/archive.log"
+
+      - id: package
+        name: Package IPA
+        run: |
+          set -euo pipefail
+          APP_PATH="$(ls -d build/T3Code.xcarchive/Products/Applications/*.app | head -1)"
+          echo "App: $APP_PATH"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' -c 'Print :MinimumOSVersion' "$APP_PATH/Info.plist" || true
+          mkdir -p build/Payload
+          cp -R "$APP_PATH" build/Payload/
+          # Expo SDK 58 enforces a 16.4 build floor (prebuild rejects lower), so the
+          # binaries are built at 16.4. TrollStore/mobile_installation compares
+          # MinimumOSVersion at install time, so rewrite it to 16.2 for the target
+          # device; whether it runs depends only on API usage, which is 16.2-safe
+          # apart from @expo/ui's declared floor.
+          find build/Payload -name 'Info.plist' | while IFS= read -r plist; do
+            /usr/libexec/PlistBuddy -c 'Set :MinimumOSVersion 16.2' "$plist" 2>/dev/null ||
+              /usr/libexec/PlistBuddy -c 'Add :MinimumOSVersion string 16.2' "$plist" 2>/dev/null || true
+          done
+          SUFFIX="${GITHUB_SHA::7}"
+          if [ -n "${T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID:-}" ]; then SUFFIX="custom-$SUFFIX"; fi
+          IPA_NAME="t3code-ios16-${APP_VARIANT}-${SUFFIX}.ipa"
+          cd build
+          zip -qry "$IPA_NAME" Payload
+          echo "ipa_name=$IPA_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.ipa_name }}
+          path: build/${{ steps.package.outputs.ipa_name }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Attach to prerelease
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IPA_NAME: ${{ steps.package.outputs.ipa_name }}
+        run: |
+          set -euo pipefail
+          TAG="trollstore-ios16-$(date -u +%Y%m%d-%H%M%S)"
+          gh release create "$TAG" \
+            --prerelease \
+            --title "T3 Code iOS 16 TrollStore IPA (${GITHUB_SHA::7})" \
+            --notes "Unsigned IPA of the iOS 16 companion backport for TrollStore. Install with TrollStore (no developer account needed). Built from ${GITHUB_SHA} (${APP_VARIANT} variant)." \
+            "build/$IPA_NAME"
+
+      - name: Build summary
+        if: always()
+        run: |
+          {
+            echo "### iOS 16 TrollStore IPA"
+            echo ""
+            echo "- Variant: \`$APP_VARIANT\`"
+            echo "- IPA: \`${{ steps.package.outputs.ipa_name || 'not built' }}\`"
+            echo ""
+            echo "Install: download the IPA on the phone (release asset or artifact), then open it with TrollStore."
+          } >> "$GITHUB_STEP_SUMMARY"

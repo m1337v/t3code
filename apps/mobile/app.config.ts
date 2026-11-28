@@ -263,6 +263,11 @@ const config: ExpoConfig = {
     supportsTablet: true,
     requireFullScreen: process.env.T3_SHOWCASE_CAPTURE_BUILD === "1",
     bundleIdentifier: iosBundleIdentifier,
+    // iOS 16 companion backport (TrollStore). Expo SDK 58 refuses deployment targets below
+    // 16.4 at prebuild; the CI packaging step rewrites MinimumOSVersion to 16.2 in the IPA
+    // so TrollStore accepts it on iOS 16.2. Read by the prebuild template, the Podfile
+    // props and expo-widgets (extension targets); expo-build-properties mirrors it.
+    deploymentTarget: "16.4",
     // Avoid Personal Team fallback: it cannot sign App Groups, Apple sign-in or push entitlements.
     appleTeamId: "ARK85ZXQ4Z",
     associatedDomains: [
@@ -465,7 +470,9 @@ const config: ExpoConfig = {
           ].join("\n"),
         },
         ios: {
-          deploymentTarget: "18.0",
+          // iOS 16 companion backport (TrollStore): Expo SDK 58 floors at 16.4; the CI
+          // packaging step rewrites MinimumOSVersion to 16.2 for the 14 Pro Max.
+          deploymentTarget: "16.4",
           // AppCheckCore 11.3+ includes Swift and needs module maps for these Objective-C dependencies.
           extraPods: [
             { name: "GoogleUtilities", modular_headers: true },
